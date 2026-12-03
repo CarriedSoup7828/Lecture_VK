@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сверка лекции · Лектория</title><link rel="stylesheet" href="/style.css">
+<style>
+main{max-width:1140px;margin:auto;padding:clamp(16px,4vw,44px)} .panel{padding:20px;margin:16px 0}
+select{max-width:100%;padding:8px} .columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+article,p{white-space:pre-wrap;overflow-wrap:anywhere} img{display:block;max-width:100%;max-height:55vh;margin:8px 0}
+@media(max-width:800px){.columns{grid-template-columns:1fr}}
+</style></head><body><main><a id="back">Вернуться в редактор</a><h1>Сверка лекции</h1>
+<label>Фрагмент лекции <select id="block"></select></label><p id="status" role="status"></p>
+<div class="columns"><section class="panel"><h2>Текст лекции</h2><article id="edited"></article><details><summary>Исходная речь с таймкодами</summary><p id="speech"></p></details></section>
+<section class="panel"><h2>Доска</h2><label>Кадр <select id="card"></select></label><a id="zoom" target="_blank" rel="noopener"><img id="pic" alt="Кадр лекции"></a>
+<p id="note"></p><h3>Речь рядом с кадром</h3><p id="near"></p></section></div></main>
+<script type="module">
+const id=encodeURIComponent(location.hash.slice(1)),el=id=>document.getElementById(id);
+const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+el('back').href='/#/lecture/'+id+'/2';
+let data,seq=0;
+async function get(action,key=''){const r=await fetch('/api/lecture-'+action+'/'+id+key);if(!r.ok)throw Error('Материал пока недоступен.');return r.json()}
+function speech(cues){return cues.map(s=>stamp(s.start)+'  '+s.text).join('\n')||'Разборчивой речи в этом интервале нет.'}
+function draw(){
+ const c=data.cards[Number(el('card').value)];
+ el('pic').hidden=!c;el('pic').style.display=c?'block':'none';
+ if(c)el('pic').src=el('zoom').href='/board-frame/'+id+'/'+(c.key||data.key)+'/'+c.file;
+ else{el('pic').removeAttribute('src');el('zoom').removeAttribute('href')}
+ el('note').textContent=c?.analysis||'Для интервала нет видеокадров.';
+ el('near').textContent=c?speech(data.speech.filter(s=>s.start<c.at+12&&s.end>c.at-15)):'';
+}
+async function select(){
+ const n=++seq;
+ try{const block=await get('block','/'+el('block').value);if(n!==seq)return;
+ data=block;el('edited').textContent=data.text;el('speech').textContent=speech(data.speech);
+ el('card').replaceChildren(...data.cards.map((c,i)=>new Option(stamp(c.at),i)));draw();el('status').textContent='';
+ }catch(e){el('status').textContent=e.message}
+}
+try{const index=await get('index');el('block').replaceChildren(...index.blocks.map(b=>new Option(stamp(b.start)+'–'+stamp(b.end),b.key)));await select()}catch(e){el('status').textContent=e.message}
+el('block').onchange=select;el('card').onchange=draw;
+</script></body></html>
