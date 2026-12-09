@@ -3,7 +3,7 @@ import {ico} from './icons.js';
 import {steps,wc,clean,subtitle,structure,coverage,version,seed,snapshot} from './core.js';
 import {all,save,getMedia} from './db.js';
 import {wave} from './wave.js';
-import {exportText,comparison} from './output.js';
+import {exportLectureSource,exportText,comparison} from './output.js';
 const app=document.getElementById('app'),overlay=document.getElementById('overlay');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
@@ -66,7 +66,7 @@ function editor(){
  }
  if(step===2){data=edhead('Редактирование','Очистите речевые повторы и сверьте формулировки с исходником.',l.source?button('compare','Сравнить','split','btn small'):'');
  if(!l.source&&!l.edited)data+=unavailable('Здесь появится текст после обработки записи.',1,'К расшифровке');
- else data+=`<div class="actions">${button('clean','Очистить текст','wand','btn small')}<span class="overview-line" id="word-count">${wc(l.edited)} слов</span></div><label class="field">Редактируемый текст<textarea class="editor" data-edit="edited" placeholder="Введите текст лекции">${esc(l.edited)}</textarea></label>`+endbar(3,'К темам',button('save-version','Сохранить версию','save','btn'));
+ else data+=`<div class="actions">${l.narrative?button('download-tex','Скачать LaTeX','download','btn small'):button('clean','Очистить текст','wand','btn small')}<span class="overview-line" id="word-count">${wc(l.edited)} слов</span></div><label class="field">Редактируемый текст<textarea class="editor" data-edit="edited" placeholder="Введите текст лекции">${esc(l.edited)}</textarea></label>`+endbar(3,'К темам',button('save-version','Сохранить версию','save','btn'));
  }
  if(step===3){data=edhead('Темы и вопросы','Проверьте границы тем, основные мысли и ответы по материалу.',l.sections.length?button('rebuild','Выделить темы заново','network','btn small'):'');
  if(!l.edited.trim())data+=unavailable('Для выделения тем нужен отредактированный текст.',2,'Открыть редактор');
@@ -150,7 +150,7 @@ function versionView(id,vid){const l=lectures.find(x=>x.id===id),v=l?.versions.f
  modal('version',v.label,`<div class="smallnote">${esc(l.title)} · ${date(v.at,true)}</div><div class="comparecol vspace"><h3>${esc(d.title)}</h3><p>${esc(d.sections.length?exportText(d,'lecture','txt'):d.edited||d.source||d.file)}</p></div><p class="smallnote vspace">При восстановлении текущая редакция также останется в истории.</p><div class="dialog-foot">${button('close','Закрыть')}${button('restore','Восстановить версию','history','btn primary',attr('id',id)+attr('vid',vid))}</div>`,true);
 }
 async function restore(id,vid){const l=lectures.find(x=>x.id===id),v=l?.versions.find(x=>x.id===vid);if(!v)return;
- version(l,'До восстановления');Object.assign(l,structuredClone(v.data));await record(l,'Восстановлена версия');closeModal();openL(l);notice('Версия восстановлена');
+ version(l,'До восстановления');Object.assign(l,{figures:{},narrative:false},structuredClone(v.data));await record(l,'Восстановлена версия');closeModal();openL(l);notice('Версия восстановлена');
 }
 async function buildTopics(){if(!lec.edited.trim())return notice('Для выделения тем нужен текст.');version(lec,'До выделения тем');lec.sections=structure(lec.edited);lec.reviewed=false;lec.stale=false;lec.stage=3;await record(lec,'Темы выделены');tab='lecture';closeModal();render()}
 async function advance(s){const l=lec;if(s===2&&!l.source.trim())return notice('Сначала добавьте расшифровку.');if(s===3&&!l.edited.trim())return notice('Текст для структурирования пуст.');
@@ -188,14 +188,18 @@ async function transcribe(l){
 }
 function showAsrError(l,msg){if(view==='lecture'&&lec?.id===l.id&&$('#asr-state'))$('#asr-state').insertAdjacentHTML('afterbegin',`<div class="alert" role="alert">${esc(msg)}</div>`);else notice(msg)}
 function manualText(){modal('attach','Добавить расшифровку',`${button('pick-text','Выбрать текстовый файл','file','btn small')}<label class="field">Исходный текст<textarea id="manual-text" rows="8" placeholder="Вставьте расшифровку этой записи"></textarea></label><div id="modal-error"></div><div class="dialog-foot">${button('close','Отмена')}${button('save-attached','Добавить текст','','btn primary')}</div>`)}
-function download(){const data=exportText(lec,exportType,format),blob=new Blob([data],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
- a.href=url;a.download=(lec.title.replace(/[\\/:*?"<>|]/g,' ').slice(0,120)||'Лекция')+' — '+({lecture:'лекция',notes:'конспект',qa:'вопросы'}[exportType])+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);notice('Файл подготовлен к скачиванию');
+function download(asSource=false){
+ const data=asSource?exportLectureSource(lec):exportText(lec,exportType,format);
+ const blob=new Blob([data],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ const suffix=asSource?' — конспект.tex':' — '+({lecture:'лекция',notes:'конспект',qa:'вопросы'}[exportType])+'.'+format;
+ a.href=url;a.download=(lec.title.replace(/[\\/:*?"<>|]/g,' ').slice(0,120)||'Лекция')+suffix;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);notice('Файл подготовлен к скачиванию');
 }
 async function manualBoard(lec){const f=lec.localFile||await getMedia(lec.id);const params=new URLSearchParams({id:lec.id,name:lec.file,size:f?.size||0,modified:f?.modified||f?.lastModified||0});location.assign('/board#'+params);}
 async function applyLecture(l,result){
  version(l,'До редактуры по доске и речи');
  if(!l.source)l.source=result.source;
- l.edited=result.text;l.flowApplied=true;l.stale=!!l.sections.length;l.reviewed=false;l.stage=2;
+ l.edited=result.text;l.figures=result.figures||{};l.narrative=!!result.narrative;
+ l.flowApplied=true;l.stale=!!l.sections.length;l.reviewed=false;l.stage=2;
  await record(l,'Лекция собрана по доске и речи');
  if(lec?.id===l.id){openL(l,2);notice('Текст сохранён в редакторе')}
 }
@@ -215,7 +219,7 @@ async function act(el){const {act:a,id,value,vid}=el.dataset;
  case 'lecture-history':go('history/'+lec.id);break;case 'version-view':versionView(id,vid);break;case 'restore':await restore(id,vid);break;
  case 'build':await buildTopics();break;
  case 'rebuild':modal('rebuild','Заново выделить темы?',`<p>Будут заново составлены разделы, конспект и вопросы. Текущий вариант сохранится в истории версий.</p><div class="dialog-foot">${button('close','Отмена')}${button('build','Выделить заново','','btn primary')}</div>`);break;
- case 'topic-tab':tab=value;render();break;case 'download':download();break;case 'asr':await transcribe(lec);break;
+ case 'topic-tab':tab=value;render();break;case 'download':download();break;case 'download-tex':download(true);break;case 'asr':await transcribe(lec);break;
  case 'asr-cancel':modelJob?.cancel();notice('Передана команда остановки');break;
  case 'attach-text':manualText();break;case 'pick-text':chooseFile(true);break;
  case 'save-attached':{const t=$('#manual-text').value.trim();if(!t)return errorText('Добавьте текст расшифровки.');if(modelJob?.id===lec.id){modelJob.cancel();modelJob=null}lec.source=t;lec.edited=t;lec.stage=1;await record(lec,'Расшифровка добавлена');closeModal();render();break}

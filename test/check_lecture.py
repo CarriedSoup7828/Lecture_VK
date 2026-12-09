@@ -39,7 +39,15 @@ def check(source):
             calls.append((image,content))
             if len(calls)==2:
                 raise InterruptedError()
-            return 'Параметр $M$.' if image else 'Текст с доски $M$.'
+            if isinstance(image, tuple):
+                return json.dumps({'status':'ok','formulas':['M']})
+            if image and len(calls)==3:
+                return json.dumps({'status':'unclear','drawings':['Формула дописывается.']})
+            if image:
+                return json.dumps({'status':'ok','formulas':['M'],'graph':{
+                    'x_label':'T','y_label':'M','origin':[0.1,0.1],
+                    'curves':[{'points':[[0.1,0.8],[0.5,0.1],[0.9,0.1]]}]}})
+            return '[99:59] Текст с доски $M$.'
         with patch.object(local_model,'ensure',lambda report:None), patch.object(local_model,'chat',inference), patch.object(flow,'SPAN',10):
             args = folder,media,server.FF,server.CLI,server.MODELS,base,lambda msg:None,lambda:None
             try:
@@ -52,6 +60,7 @@ def check(source):
             count = len(calls)
             flow.process(*args)
             assert all('Последние записи: \n' not in content for image,content in calls[count:] if image)
+            assert any(isinstance(image,tuple) and 'Второй кадр' in content for image,content in calls)
             count = len(calls)
             flow.process(*args)
             assert len(calls)==count
@@ -59,12 +68,16 @@ def check(source):
         assert len(index['blocks'])==3
         assert (folder/'lecture'/'speech.txt').read_text('utf-8').count('перехода')==1
         assert (folder/'lecture'/'lecture.md').read_text('utf-8').count('Текст с доски')==3
+        lecture=(folder/'lecture'/'lecture.md').read_text('utf-8')
+        assert '99:59' not in lecture and '[[График ' in lecture
+        assert list(flow.read(folder/'lecture'/'figures.json').values())[0]['y_label']=='M'
         with patch.object(server,'DATA',base):
             board.save(folder/'lecture'/'state.json',{'state':'running','message':'...'})
             assert route('do_GET','/api/lecture-state/sample')['data']['state']=='paused'
             assert route('do_GET','/api/lecture-result/sample')['status']==409
             board.save(folder/'lecture'/'state.json',{'state':'done','message':'Готово'})
-            assert route('do_GET','/api/lecture-result/sample')['data']['text']
+            result=route('do_GET','/api/lecture-result/sample')['data']
+            assert result['text']==lecture.strip() and result['narrative'] and result['figures']
             assert route('do_POST','/api/lecture-start/sample',b'{}')['data']['state']=='done'
             for b in index['blocks']:
                 data=route('do_GET','/api/lecture-block/sample/'+b['key'])['data']

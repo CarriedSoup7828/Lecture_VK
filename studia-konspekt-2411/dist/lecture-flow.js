@@ -23,13 +23,13 @@ export function watch(l,services){
    panel.append(b);
  };
  const review=()=>{const a=document.createElement('a');a.className='btn small';a.href='/lecture-review#'+encodeURIComponent(l.id);a.textContent='Сверить текст с кадрами';panel.append(a)};
- async function start(){
+ async function start(rebuild=false){
    if(pending.has(l.id))return;
    pending.add(l.id);
    try{
      reset();line('Подготовка исходной записи…');
      const f=l.localFile||await services.getMedia(l.id);
-     const meta={name:l.file,size:f?.size||0,modified:f?.modified||f?.lastModified||0,relative:l.localFile?.relative};
+     const meta={name:l.file,size:f?.size||0,modified:f?.modified||f?.lastModified||0,relative:l.localFile?.relative,rebuild};
      let d=await api('start',l,JSON.stringify(meta));
      if(d.upload){
        if(!f||l.localFile)throw Error('Исходный файл перемещён. Откройте актуальную запись из папки Videos.');
@@ -42,7 +42,7 @@ export function watch(l,services){
  async function apply(explicit=false){
    const r=await api('result',l);
    if(!valid())return;
-   if(l.flowApplied||(!explicit&&!canApply())){await poll();return}
+   if(!explicit&&!canApply()){await poll();return}
    await services.apply(l,r);
  }
  async function poll(){
@@ -57,7 +57,9 @@ export function watch(l,services){
        if(canApply()){
          await apply();return;
        }
-       if(!l.flowApplied)action('Перенести в редактор с сохранением версии',()=>apply(true),true);
+       if(!l.flowApplied||(s.narrative&&!l.narrative))
+         action('Перенести в редактор с сохранением версии',()=>apply(true),true);
+       if(!s.narrative)action('Собрать по правилам конспекта',()=>start(true));
        review();
        const a=document.createElement('a');a.className='btn small';a.href=endpoint('markdown',l);a.download=l.title+'.md';a.textContent='Скачать автоматическую редакцию';panel.append(a);
        return;

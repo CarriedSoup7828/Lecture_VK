@@ -138,7 +138,7 @@ def run_job(j, folder, media):
             with wave.open(str(wav),'rb') as f: length=f.getnframes()/f.getframerate()
             if not length: break
             state['span']=length
-            execute([CLI,'-m',model,'-l','ru','-t','6','-bs','1','-bo','1','-pp','-otxt','-osrt','-of',output,'-f',wav],'Whisper Medium')
+            execute(board.whisper_args(CLI, model, wav, output, text=True), 'Whisper Medium')
             timing=board.cues(output.with_suffix('.srt').read_text('utf-8-sig'),start)
             segments=folder/'timings'
             segments.mkdir(exist_ok=True)
@@ -172,7 +172,8 @@ class Handler(BaseHTTPRequestHandler):
             folder=DATA/j
             output=folder/'lecture'
             if action=='state':
-                return self.reply({**flow_status(folder),'partial':(output/'index.json').is_file()})
+                return self.reply({**flow_status(folder),'partial':(output/'index.json').is_file(),
+                                   'narrative':(output/'figures.json').is_file()})
             if not (output/'index.json').exists():
                 return self.reply({'error':'Результат ещё не готов.'},404)
             if action in ('result','markdown'):
@@ -180,8 +181,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply({'error':'Редактура ещё выполняется.'},409)
                 if action=='markdown':
                     return self.reply((output/'lecture.md').read_bytes(),ctype='text/plain; charset=utf-8')
+                figures = output/'figures.json'
                 return self.reply({'text':(output/'lecture.md').read_text('utf-8').strip(),
                                    'source':(output/'speech.txt').read_text('utf-8'),
+                                   'figures':lecture_flow.read(figures) if figures.is_file() else {},
+                                   'narrative':figures.is_file(),
                                    'path':str(output/'lecture.md')})
             idx=lecture_flow.read(output/'index.json')
             if action=='index':
@@ -227,7 +231,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({})
             if action in ('lecture-start','lecture-file'):
                 st=flow_status(folder)
-                if st['state'] in ('running','done'):
+                if st['state']=='running':
+                    return self.reply(st)
+                size=int(self.headers['Content-Length'])
+                info={}
+                if action=='lecture-start':
+                    if not 0<size<=4096:
+                        raise ValueError('Неверное описание записи.')
+                    info=json.loads(self.rfile.read(size))
+                if (st['state']=='done' and (not info.get('rebuild') or
+                        (folder/'lecture'/'figures.json').is_file())):
                     return self.reply(st)
                 if not gate.acquire(False):
                     return self.reply({'error':'Сейчас обрабатывается другая запись или выполняется расшифровка.'},409)
@@ -236,11 +249,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply({'error':'Сейчас выполняется чтение доски.'},409)
                 launched=False
                 try:
-                    size=int(self.headers['Content-Length'])
                     if action=='lecture-start':
-                        if not 0<size<=4096:
-                            raise ValueError('Неверное описание записи.')
-                        media=find_media(folder,json.loads(self.rfile.read(size)))
+                        media=find_media(folder,info)
+                        if media is None and st['state']=='done':
+                            raise ValueError('Исходное видео недоступно для повторной сборки.')
                         if media is None:
                             return self.reply({'upload':True})
                     else:

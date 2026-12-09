@@ -63,15 +63,29 @@ def ensure(report):
 def chat(instruction, content, image=None, limit=350):
     message = {'role': 'user', 'content': content}
     if image:
-        message['images'] = [base64.b64encode(image.read_bytes()).decode('ascii')]
+        images = image if isinstance(image, tuple) else (image,)
+        message['images'] = [base64.b64encode(path.read_bytes()).decode('ascii') for path in images]
     payload = {'model': MODEL, 'stream': False, 'messages': [
         {'role': 'system', 'content': instruction}, message],
         'options': {'temperature': 0, 'num_ctx': 8192, 'num_predict': limit, 'repeat_penalty': 1.12}}
-    try:
-        with request('chat', payload, timeout=480) as response:
-            answer = json.load(response)
-    except urllib.error.HTTPError as exc:
-        raise ValueError('Ollama: ' + exc.read(800).decode('utf-8', 'replace')) from exc
+    for attempt in range(2):
+        try:
+            with request('chat', payload, timeout=480) as response:
+                answer = json.load(response)
+            break
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(800).decode('utf-8', 'replace')
+            if 'token repeat limit reached' not in detail.lower():
+                raise ValueError('Ollama: ' + detail) from exc
+            if attempt:
+                if image:
+                    return '[Сверить с кадром: модель зациклилась при чтении доски.]'
+                return '[Сверить с источником: автоматическая редактура прервана.]\n' + content.split('\nТекущий материал:\n')[-1]
+            payload['options'].update(temperature=0.2, repeat_penalty=1.25)
+            if image:
+                message['images'] = message['images'][:1]
+                message['content'] = 'Перепиши только видимые записи текущего кадра в запрошенном формате.'
+                payload['options']['num_predict'] = min(limit, 350)
     text = answer['message']['content'].strip()
     if not text:
         raise ValueError('Модель вернула пустой ответ. Сохранённые фрагменты доступны для продолжения.')

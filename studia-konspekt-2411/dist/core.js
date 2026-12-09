@@ -46,7 +46,7 @@ function structure(t){
  const blocks=t.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean);
  const groups=[];
  for(const block of blocks){
-  if(block.length<=1000&&block.split('\n').length<7){groups.push(block);continue}
+  if(/^\[\d+:[0-5]\d\]/.test(block)||(block.length<=1000&&block.split('\n').length<7)){groups.push(block);continue}
   let group='',seen=new Set();
   for(const s of sentences(block)){
    const k=tokens(s),overlap=k.filter(w=>seen.has(w)).length;
@@ -56,11 +56,12 @@ function structure(t){
   if(group)groups.push(group);
  }
  return groups.map(p=>{
-  const ss=sentences(p), freq=new Map();
+  const prose=p.replace(/^\[\d+:[0-5]\d\]\s*/,'').replace(/^\[\[График \d+\.\d{3}\]\]\s*$/gm,'');
+  const ss=sentences(prose), freq=new Map();
   for(const w of tokens(p))freq.set(w,(freq.get(w)||0)+1);
   const ranked=ss.map((s,i)=>({s,i,score:tokens(s).reduce((a,w)=>a+(freq.get(w)||0),0)/Math.sqrt(Math.max(wc(s),1))+(i===0?1:0)})).filter(x=>!x.s.endsWith('?')).sort((a,b)=>b.score-a.score);
-  const summary=ranked.slice(0,Math.max(1,Math.ceil(ranked.length/3))).sort((a,b)=>a.i-b.i).map(x=>x.s).join(' ')||ss[0]||p;
-  const title=shortTitle(p),qa=[];
+  const summary=ranked.slice(0,Math.max(1,Math.ceil(ranked.length/3))).sort((a,b)=>a.i-b.i).map(x=>x.s).join(' ')||ss[0]||prose;
+  const title=shortTitle(prose),qa=[];
   ss.forEach((s,i)=>{if(s.endsWith('?')){let end=i+1;while(end<ss.length&&!ss[end].endsWith('?'))end++;qa.push({q:s,a:ss.slice(i+1,end).join(' ')})}});
   if(!qa.length)qa.push({q:'Какова основная мысль раздела «'+title+'»?',a:summary});
   return {title,body:p,summary,qa};

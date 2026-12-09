@@ -29,6 +29,11 @@ def cmd(args, timeout=240):
     if p.returncode: raise ValueError(p.stderr.decode('utf-8','replace')[-650:])
     return p.stderr.decode('utf-8','replace')
 
+def whisper_args(cli, model, wav, output, *, text=False):
+    args = [cli, '-m', model, '-l', 'ru', '-t', '6', '-bs', '1', '-bo', '1',
+            '-mc', '0', '-osrt', '-of', output, '-f', wav]
+    return args + (['-otxt', '-pp'] if text else [])
+
 def read_speech(media,start,length,ff,cli,models,subs,tmp):
     candidates=[f for f in subs.rglob('*.srt') if f.stem==media.stem or f.stem.startswith(media.stem+' (')]
     if len(candidates)==1:
@@ -45,7 +50,7 @@ def read_speech(media,start,length,ff,cli,models,subs,tmp):
         if not any(any(chunk) for chunk in iter(lambda:samples.readframes(64000),b'')):return []
     model=next(models.rglob('ggml-medium.bin'),None)
     if not model: raise ValueError('Нет модели Whisper Medium для получения таймкодов.')
-    cmd([cli,'-m',model,'-l','ru','-t',6,'-bs',1,'-bo',1,'-osrt','-of',tmp/'speech','-f',wav],1800)
+    cmd(whisper_args(cli, model, wav, tmp/'speech'), 1800)
     return cues((tmp/'speech.srt').read_text('utf-8-sig'),start)
 
 def save(path,value):
